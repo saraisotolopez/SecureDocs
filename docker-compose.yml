@@ -1,0 +1,63 @@
+# SecureDocs: API + MySQL + phpMyAdmin
+# Uso:  docker compose up -d --build
+# Web:  http://localhost:3000      phpMyAdmin: http://localhost:8081
+name: securedocs
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: securedocs-db
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-securedocs_root}
+      MYSQL_DATABASE: securedocs_lab
+      TZ: America/Lima
+    ports:
+      - "3307:3306"          # 3307 en tu PC para no chocar con el MySQL de XAMPP (3306)
+    volumes:
+      - db_data:/var/lib/mysql
+      # Se importa automáticamente SOLO la primera vez (volumen vacío)
+      - ./database/securedocs_lab.sql:/docker-entrypoint-initdb.d/01-securedocs_lab.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: .
+    container_name: securedocs-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development     # permite el header x-hora-simulada para la demo
+      PORT: 3000
+      TIME_ZONE: America/Lima
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ${DB_ROOT_PASSWORD:-securedocs_root}
+      DB_NAME: securedocs_lab
+      JWT_SECRET: ${JWT_SECRET:-cambia-esta-clave-por-una-larga-y-aleatoria-de-32-o-mas}
+      JWT_EXPIRES_IN: 8h
+    ports:
+      - "3000:3000"
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: securedocs-pma
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      PMA_HOST: db
+      PMA_USER: root
+      PMA_PASSWORD: ${DB_ROOT_PASSWORD:-securedocs_root}
+    ports:
+      - "8081:80"
+
+volumes:
+  db_data:
