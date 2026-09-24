@@ -1,112 +1,350 @@
-# SecureDocs | Archivo con acceso contextual
+# 🔐 SecureDocs — GLAB-S06: RBAC y ABAC
 
-SecureDocs es una API y una pequeña consola web para gestionar documentos internos de **TechCorp S.A.**, el caso obligatorio del laboratorio. Cada solicitud pasa por dos controles independientes: **RBAC** comprueba la operación asignada al rol; **ABAC** decide si usuario, documento y contexto cumplen las políticas centrales. Las decisiones dejan una razón en la bitácora.
+Sistema web para la gestión segura de documentos, desarrollado como parte del laboratorio **GLAB-S06**, implementando mecanismos de **autenticación, autorización RBAC y control de acceso basado en atributos (ABAC)**.
 
-La identidad visual, la distribución de módulos, los datos de demostración y los cinco escenarios adicionales son propios. La implementación conserva los seis roles, las ocho políticas ABAC, los endpoints mínimos y los casos obligatorios.
+El proyecto incorpora una API REST con Node.js/Express, persistencia en base de datos, middleware de autenticación y autorización, motor de políticas ABAC, auditoría de operaciones, pruebas automatizadas y una interfaz web básica.
 
-## Requisitos locales
+---
 
-- Node.js 20 o superior y npm.
-- XAMPP con MySQL/MariaDB iniciado (o una instancia MySQL compatible).
-- Navegador web. Postman es opcional; la consola incluida permite hacer las demostraciones desde el navegador.
+## 📌 Descripción
 
-No hace falta instalar extensiones de VS Code. Thunder Client o una extensión de SQL son opcionales.
+**SecureDocs** permite gestionar documentos aplicando controles de seguridad sobre las operaciones realizadas por los usuarios.
 
-## Preparar y ejecutar
+El sistema combina dos mecanismos principales:
 
-1. En XAMPP inicia **MySQL**.
-2. En phpMyAdmin (`http://localhost/phpmyadmin`) importa `database/securedocs_lab.sql`. El script crea la base `securedocs_lab`, sus tablas, la matriz RBAC, las políticas y datos de demostración.
-3. En PowerShell copia la configuración de ejemplo:
+- **RBAC (Role-Based Access Control):** controla los permisos según el rol del usuario.
+- **ABAC (Attribute-Based Access Control):** permite tomar decisiones de autorización considerando atributos del usuario, recurso y contexto de la solicitud.
 
-   ```powershell
-   Copy-Item .env.example .env
-   ```
+La autorización se realiza antes de ejecutar las operaciones protegidas, permitiendo controlar acciones como:
 
-   Ajusta `DB_USER` y `DB_PASSWORD` a tu instalación local. Reemplaza también `JWT_SECRET` por una clave propia; puedes generar una con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-4. En la carpeta del proyecto ejecuta:
+- Crear documentos.
+- Consultar documentos.
+- Actualizar documentos.
+- Eliminar documentos.
+- Administrar usuarios.
+- Consultar registros de auditoría.
 
-   ```powershell
-   npm install
-   npm run dev
-   ```
+---
 
-5. Abre `http://localhost:3000` para la consola visual. La API queda en el mismo puerto.
+## 🎯 Objetivos
 
-### Usuarios de demostración
+- Implementar autenticación de usuarios.
+- Implementar autorización mediante **RBAC**.
+- Implementar políticas de acceso mediante **ABAC**.
+- Centralizar las decisiones de autorización mediante un motor de políticas.
+- Registrar eventos relevantes en una bitácora de auditoría.
+- Proteger las rutas de la API mediante middleware.
+- Implementar pruebas automatizadas para las políticas de autorización.
+- Documentar la arquitectura y el modelo de seguridad.
+- Facilitar la ejecución del proyecto mediante Docker.
 
-La clave de todos los usuarios es `Segura2026!`.
+---
 
-| Correo | Rol | Uso recomendado |
-|---|---|---|
-| `ines.admin@techcorp.test` | ADMINISTRADOR | Gestionar usuarios y asignar roles |
-| `mateo.gerencia@techcorp.test` | GERENTE | Revisar expedientes de Finanzas |
-| `sol.supervision@techcorp.test` | SUPERVISOR | Aprobar documentos de Finanzas |
-| `luz.finanzas@techcorp.test` | EMPLEADO | Crear y consultar su área |
-| `omar.auditoria@techcorp.test` | AUDITOR | Consultar y revisar la bitácora |
-| `visita@externo.test` | INVITADO | Ver expediente publicado de nivel 1 |
-| `eva.rrhh@techcorp.test` | EMPLEADO | Demostrar denegación por departamento |
-| `nora.finanzas@techcorp.test` | EMPLEADO | Demostrar el control de propiedad |
+## 🛡️ Modelo de seguridad
 
-Son cuentas exclusivamente locales para el laboratorio. Cambia la clave y el secreto JWT antes de cualquier despliegue.
+### RBAC
 
-## Probar el flujo de permisos
+El control basado en roles permite asociar permisos a diferentes perfiles de usuario.
 
-En la consola, inicia sesión con `ines.admin@techcorp.test`, abre **Personas** y asigna el rol `EMPLEADO` a `eva.rrhh@techcorp.test`. El backend consulta el token y la matriz de permisos en la base: cambiar de rol requiere `ASIGNAR_ROLES`; conocer la URL o enviar un token de otro rol no concede ese permiso.
+Ejemplo conceptual:
 
-Para probar desde Postman, el login es `POST /auth/login` con JSON `{ "correo": "sol.supervision@techcorp.test", "password": "Segura2026!" }`. Envía el token como `Authorization: Bearer <token>`. En documentos confidenciales, el contexto de dispositivo se demuestra con `x-dispositivo: CORPORATIVO`; el valor predeterminado es `PERSONAL`.
+| Rol | Capacidades |
+|---|---|
+| Administrador | Gestión de usuarios, documentos y auditoría |
+| Editor | Gestión de documentos según sus permisos |
+| Usuario | Consulta y operaciones permitidas sobre sus recursos |
 
-Las rutas mínimas del enunciado están implementadas: `POST /auth/login`, `GET/POST /usuarios`, `PUT /usuarios/:id`, `GET/POST /documentos`, `GET/PUT/DELETE /documentos/:id`, `POST /documentos/:id/aprobar` y `GET /auditoria`. La sesión se consulta con `GET /auth/me` y se cierra con `POST /auth/logout`, que revoca el JWT. La asignación de rol usa `PATCH /usuarios/:id/rol`; los catálogos se sirven en `GET /usuarios/roles` y `GET /usuarios/departamentos`.
+La matriz detallada se encuentra en:
 
-## Diseño de autorización
+`docs/matriz-rbac.md`
 
-```mermaid
-flowchart LR
-  A[Petición] --> B[JWT y estado de cuenta]
-  B --> C[RBAC: rol_permiso]
-  C -->|sin permiso| D[403 y bitácora]
-  C -->|con permiso| E[ABAC: políticas centrales]
-  E -->|no cumple| D
-  E -->|cumple| F[Servicio de expedientes]
-  F --> G[Bitácora]
-```
+---
 
-La matriz completa está en [`docs/matriz-rbac.md`](docs/matriz-rbac.md); las reglas están en [`docs/politicas-abac.md`](docs/politicas-abac.md); los diagramas de arquitectura y datos están en [`docs/arquitectura.md`](docs/arquitectura.md) y [`docs/modelo-datos.md`](docs/modelo-datos.md).
+### ABAC
 
-## Demostración y entrega
+El sistema utiliza atributos y contexto para determinar si una operación puede realizarse.
 
-La guía [`docs/guion-demostracion.md`](docs/guion-demostracion.md) organiza los 12 escenarios del laboratorio y propone cinco casos adicionales. Para la entrega añade tus capturas propias de respuestas permitidas/denegadas y de la bitácora, el diagrama exportado si tu docente lo pide como imagen, y el video de ejecución. No presentes las cuentas locales como usuarios reales.
+Entre los elementos considerados por las políticas se encuentran:
 
-## Estructura
+- Identidad del usuario.
+- Rol.
+- Propietario del recurso.
+- Tipo de recurso.
+- Acción solicitada.
+- Estado del documento.
+- Contexto de la solicitud.
+
+Las políticas implementadas se encuentran documentadas en:
+
+`docs/politicas-abac.md`
+
+El motor encargado de evaluar estas condiciones se encuentra en:
+
+`src/utils/policyEngine.js`
+
+---
+
+## 🧩 Arquitectura
+
+El proyecto utiliza una arquitectura backend basada en capas:
 
 ```text
-src/             API Express, autenticación, permisos, políticas y servicios
-database/        esquema, permisos, reglas y datos de muestra originales
-web/             consola visual propia, servida por Express
-docs/            matriz RBAC, reglas ABAC y guion de evidencia
-```
+┌──────────────────────────────┐
+│          Web Client          │
+│        HTML / CSS / JS       │
+└──────────────┬───────────────┘
+               │
+               ▼
+┌──────────────────────────────┐
+│          REST API            │
+│       Node.js / Express      │
+└──────────────┬───────────────┘
+               │
+       ┌───────┴────────┐
+       ▼                ▼
+┌─────────────┐  ┌───────────────┐
+│ Autenticación│  │ Autorización  │
+│     JWT      │  │  RBAC + ABAC  │
+└─────────────┘  └───────┬───────┘
+                         │
+                         ▼
+                ┌────────────────┐
+                │ Policy Engine  │
+                └───────┬────────┘
+                        │
+                        ▼
+                ┌────────────────┐
+                │   Base datos   │
+                └────────────────┘
 
-## Diseño de la consola
+                         │
+                         ▼
+                ┌────────────────┐
+                │    Auditoría   │
+                └────────────────┘
 
-La interfaz usa el tema **Rosa Cuarzo**: paleta pastel, ilustración SVG propia en el ingreso, flores y brillos decorativos, y tipografías Playfair Display, Quicksand y Dancing Script (Google Fonts, requieren internet la primera vez). En la barra superior hay selectores de **Dispositivo** y **Hora simulada** para demostrar las políticas de horario y equipo sin usar Postman (la hora simulada solo funciona con `NODE_ENV=development`). En la pantalla de ingreso, los botones de cuentas de demostración rellenan el formulario.
+La documentación completa de arquitectura se encuentra en:
 
-## Ejecutar con Docker (opcional)
+docs/arquitectura.md
 
-Requiere Docker Desktop. Desde la carpeta del proyecto:
+📂 Estructura del proyecto
+SecureDocs/
+│
+├── database/
+│   └── securedocs_lab.sql
+│
+├── docs/
+│   ├── arquitectura.md
+│   ├── checklist-entrega.md
+│   ├── guion-demostracion.md
+│   ├── matriz-rbac.md
+│   ├── modelo-datos.md
+│   ├── politicas-abac.md
+│   └── pruebas-automatizadas.md
+│
+├── postman/
+│   └── SecureDocs.postman_collection.json
+│
+├── src/
+│   ├── config/
+│   │   └── db.js
+│   │
+│   ├── controllers/
+│   │   ├── auditoriaController.js
+│   │   ├── authController.js
+│   │   ├── documentoController.js
+│   │   └── usuarioController.js
+│   │
+│   ├── middlewares/
+│   │   ├── auth.js
+│   │   └── rbac.js
+│   │
+│   ├── routes/
+│   │   ├── auditoria.routes.js
+│   │   ├── auth.routes.js
+│   │   ├── documentos.routes.js
+│   │   └── usuarios.routes.js
+│   │
+│   ├── utils/
+│   │   ├── asyncHandler.js
+│   │   ├── auditoria.js
+│   │   ├── contexto.js
+│   │   └── policyEngine.js
+│   │
+│   └── server.js
+│
+├── tests/
+│   └── policyEngine.test.js
+│
+├── web/
+│   ├── app.js
+│   ├── index.html
+│   └── styles.css
+│
+├── .dockerignore
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── docker-compose.yml
+├── package.json
+└── README.md
+⚙️ Tecnologías
+Node.js
+Express
+JavaScript
+SQL
+JWT
+RBAC
+ABAC
+Docker
+Docker Compose
+Jest
+Postman
+HTML5
+CSS3
+🚀 Instalación
+1. Clonar el repositorio
+git clone https://github.com/saraisoto-crypto/SecureDocs.git
+cd SecureDocs
+2. Instalar dependencias
+npm install
+3. Configurar variables de entorno
 
-```powershell
-docker compose up -d --build
-```
+Crear el archivo .env a partir de .env.example:
 
-| Servicio | URL | Notas |
-|---|---|---|
-| Consola y API | http://localhost:3000 | Contenedor `securedocs-api` |
-| MySQL | `localhost:3307` | Puerto 3307 para no chocar con XAMPP; la base `securedocs_lab` se importa sola la primera vez |
-| phpMyAdmin | http://localhost:8081 | Entra sin contraseña adicional |
+cp .env.example .env
 
-Comandos útiles: `docker compose ps`, `docker compose logs -f api`, `docker compose down` (conserva datos) y `docker compose down -v` (borra la base para volver a empezar). Si usas Docker no necesitas iniciar MySQL de XAMPP.
+En Windows PowerShell:
 
-Para cambiar el secreto JWT o la clave de MySQL, crea un `.env` junto a `docker-compose.yml` con `JWT_SECRET=...` y `DB_ROOT_PASSWORD=...`.
+Copy-Item .env.example .env
 
-## Postman
+Configurar las variables necesarias según el entorno local.
 
-Importa `postman/SecureDocs.postman_collection.json`. Ejecuta primero la carpeta **00 · Login** (guarda un token por cuenta) y luego el resto en orden con **Run collection**. Cada solicitud incluye pruebas que marcan en verde cuando el resultado HTTP coincide con lo esperado. La lista de capturas y el orden de ejecución están en [`docs/checklist-entrega.md`](docs/checklist-entrega.md).
+🐳 Ejecución con Docker
+
+El proyecto incluye:
+
+Dockerfile
+docker-compose.yml
+
+Para iniciar los servicios:
+
+docker compose up --build
+
+Para ejecutar en segundo plano:
+
+docker compose up --build -d
+
+Para detener los servicios:
+
+docker compose down
+▶️ Ejecución local
+
+Para iniciar el servidor:
+
+npm start
+
+El puerto utilizado dependerá de la configuración definida en .env.
+
+Una vez iniciado el servidor, se puede acceder a la aplicación web desde el navegador utilizando la URL configurada para el entorno local.
+
+🧪 Pruebas automatizadas
+
+El proyecto incluye pruebas automatizadas relacionadas con el motor de políticas ABAC.
+
+Archivo principal:
+
+tests/policyEngine.test.js
+
+Ejecutar las pruebas con:
+
+npm test
+
+Importante: el comando correcto es npm test, escrito en minúsculas.
+
+También se incluye documentación adicional sobre las pruebas en:
+
+docs/pruebas-automatizadas.md
+📮 Postman
+
+Se incluye una colección de Postman para probar los endpoints de la API:
+
+postman/SecureDocs.postman_collection.json
+
+La colección permite realizar pruebas sobre las operaciones principales de autenticación, usuarios, documentos y auditoría.
+
+📊 Auditoría
+
+SecureDocs incorpora un mecanismo de auditoría para registrar operaciones relevantes realizadas dentro del sistema.
+
+Los componentes relacionados se encuentran en:
+
+src/controllers/auditoriaController.js
+src/utils/auditoria.js
+src/routes/auditoria.routes.js
+
+Esto permite mantener trazabilidad de las operaciones protegidas y facilita la revisión de eventos de seguridad.
+
+🔑 Componentes de seguridad
+Componente	Función
+auth.js	Autenticación y validación de identidad
+rbac.js	Control de acceso basado en roles
+policyEngine.js	Evaluación de políticas ABAC
+contexto.js	Construcción del contexto de autorización
+auditoria.js	Registro de eventos de seguridad
+auditoriaController.js	Gestión de consultas de auditoría
+📚 Documentación
+
+La documentación técnica se encuentra dentro de la carpeta:
+
+docs/
+
+Incluye:
+
+Arquitectura del sistema.
+Modelo de datos.
+Matriz RBAC.
+Políticas ABAC.
+Pruebas automatizadas.
+Checklist de entrega.
+Guion para la demostración.
+📁 Material complementario
+
+Material adicional relacionado con el laboratorio:
+
+👉 Google Drive:
+
+https://drive.google.com/drive/folders/1_HlNFmtePQrfXOcjZ50mF7PmfE0W8S_e?usp=sharing
+
+🎥 Demostración
+
+El proyecto cuenta con un guion de demostración ubicado en:
+
+docs/guion-demostracion.md
+
+Este documento permite seguir una secuencia de demostración de:
+
+Inicio del sistema.
+Autenticación.
+Validación de roles.
+Aplicación de políticas ABAC.
+Acceso permitido.
+Acceso denegado.
+Registro de auditoría.
+Ejecución de pruebas.
+✅ Checklist de entrega
+
+El checklist de los componentes implementados se encuentra en:
+
+docs/checklist-entrega.md
+👩‍💻 Autora
+
+Sarai Soto
+
+Proyecto académico:
+
+SecureDocs — GLAB-S06: RBAC y ABAC
+
+Repositorio:
+
+https://github.com/saraisoto-crypto/SecureDocs
